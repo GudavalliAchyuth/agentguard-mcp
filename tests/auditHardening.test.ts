@@ -2145,6 +2145,11 @@ describe("Audit Supply Chain, Operations & Governance Hardening", () => {
         const releaseYml = fs.readFileSync(".github/workflows/release.yml", "utf8");
         assert.match(releaseYml, /workflow_dispatch:/);
         assert.match(releaseYml, /verify-release-ci\.mjs\s+--dry-run/);
+        assert.ok(
+            releaseYml.indexOf("npm ci") !== -1 &&
+                releaseYml.indexOf("validate-manifests.mjs") > releaseYml.indexOf("npm ci"),
+            "release.yml must install dependencies (npm ci) before validate-manifests.mjs"
+        );
         assert.match(releaseYml, /set-release-date\.mjs/);
         assert.match(releaseYml, /@cyclonedx\/cyclonedx-npm@7\.0\.1/);
         assert.match(releaseYml, /SHA256SUMS\.txt/);
