@@ -4,7 +4,13 @@ title = "AgentGuard MCP Gitleaks Config"
 useDefault = true
 
 [allowlist]
-description = "Allow synthetic mock test placeholder api_key in Python unit tests"
+description = "Allow synthetic mock test placeholders used in unit and integration tests"
 regexes = [
     '''ag_live_test123''',
+    '''whsec_ag036_test_signing_key_123456''',
+    '''whsec_pg_plain_123''',
+    '''whsec_evt_id_test_1234''',
+    '''adm_secret_123456''',
+    '''api_secret_123456''',
+    '''9f8e7d6c5b4a39281726354453627180abcdef1234567890''',
 ]
