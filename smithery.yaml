@@ -1,0 +1,35 @@
+# Smithery.ai MCP Server Configuration
+# Advisory guardrail tools that detect execution loops, circuit-breaker failures, metric anomalies, and signature risks.
+name: agentguard-mcp
+target: remote
+runtime: container
+build:
+  dockerfile: Dockerfile
+  dockerBuildPath: .
+startCommand:
+  type: http
+  configSchema:
+    type: object
+    additionalProperties: false
+    properties:
+      AGENTGUARD_API_KEY:
+        type: string
+        title: API Key
+        description: Bearer API key for authenticated HTTP mode.
+      AGENTGUARD_DEV_MODE:
+        type: string
+        enum:
+          - "true"
+          - "false"
+        default: "false"
+        description: Enable unauthenticated loopback development mode.
+      STORAGE_BACKEND:
+        type: string
+        enum:
+          - sqlite
+          - postgres
+        default: sqlite
+        description: Persistence backend (sqlite or postgres).
+  exampleConfig:
+    AGENTGUARD_DEV_MODE: "false"
+    STORAGE_BACKEND: sqlite

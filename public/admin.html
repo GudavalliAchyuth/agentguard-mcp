@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AgentGuard MCP — Admin Console v4.0.0</title>
+  <link rel="stylesheet" href="/admin/app.css" />
+</head>
+<body>
+  <div class="max-w-7xl">
+
+    <!-- Top Header Bar -->
+    <div class="card header-bar">
+      <div>
+        <div class="header-title">
+          <span>AgentGuard MCP Admin Console</span>
+          <span class="badge-v3">v4.0.0 Enterprise</span>
+        </div>
+        <p style="color: #94a3b8; font-size: 13px; margin-top: 4px;">
+          Operational gateway for multi-tenant keys, subscriptions, circuit breakers, and audit security.
+        </p>
+      </div>
+
+      <div class="config-group">
+        <div class="input-box">
+          <span>Host:</span>
+          <input id="serverUrlInput" type="text" value="" style="width: 180px;" />
+        </div>
+
+        <div class="input-box">
+          <span>Key:</span>
+          <input id="adminKeyInput" type="password" value="" placeholder="Admin Key" style="width: 140px;" />
+        </div>
+
+        <span id="syncIndicator" class="sync-indicator">● Live</span>
+
+        <button id="syncBtn" type="button" class="btn-sync">
+          🔄 Sync
+        </button>
+
+        <button id="lockBtn" type="button" class="btn-logout" title="Clear saved key and lock session">
+          🔒 Lock
+        </button>
+      </div>
+    </div>
+
+    <!-- Error Banner -->
+    <div id="errorAlert" class="key-alert hidden" style="border-color: #ef4444; background: rgba(239, 68, 68, 0.1); color: #f87171; font-family: monospace;"></div>
+
+    <!-- Top 4 Metric Cards -->
+    <div class="stat-grid">
+      <div class="stat-card">
+        <div class="stat-label">TOTAL TOOL CALLS</div>
+        <div id="statTotalCalls" class="stat-value">0</div>
+        <div style="font-size: 11px; color: #64748b; margin-top: 4px; font-family: monospace;">Current Month</div>
+      </div>
+
+      <div class="stat-card">
+        <div class="stat-label">REGISTERED TENANTS</div>
+        <div id="statTenants" class="stat-value">0</div>
+        <div style="font-size: 11px; color: #64748b; margin-top: 4px; font-family: monospace;">SQLite isolated schema</div>
+      </div>
+
+      <div class="stat-card">
+        <div class="stat-label">TRACKED CIRCUITS</div>
+        <div id="statCircuits" class="stat-value">0</div>
+        <div style="font-size: 11px; color: #64748b; margin-top: 4px; font-family: monospace;">Automatic failure isolation</div>
+      </div>
+
+      <div class="stat-card">
+        <div class="stat-label">AVG LATENCY</div>
+        <div id="statLatency" class="stat-value">&lt; 10ms</div>
+        <div style="font-size: 11px; color: #64748b; margin-top: 4px; font-family: monospace;">SQLite WAL mode</div>
+      </div>
+    </div>
+
+    <!-- Key Generated Alert Box -->
+    <div id="generatedKeyBox" class="key-alert hidden">
+      <div style="color: #00ff87; font-family: monospace; font-size: 12px; font-weight: 700; text-transform: uppercase; margin-bottom: 8px;">
+        🔑 New API Key Generated — Save This Key Now! It will NOT be shown again.
+      </div>
+      <!-- Raw key -->
+      <div style="display: flex; align-items: center; justify-content: space-between; background: #0a0a0f; border: 1px solid rgba(0, 255, 135, 0.4); padding: 12px; border-radius: 10px; font-family: monospace; font-size: 13px; color: #00ff87; margin-bottom: 10px;">
+        <span id="rawKeyDisplay" style="word-break: break-all;"></span>
+        <button id="copyRawKeyBtn" type="button" style="padding: 6px 14px; border-radius: 6px; background: #00ff87; color: #0a0a0f; font-weight: 700; border: none; cursor: pointer; flex-shrink: 0; margin-left: 12px;">
+          Copy Key
+        </button>
+      </div>
+      <!-- Authorization header helper -->
+      <div style="font-size: 11px; color: #94a3b8; font-family: monospace; margin-bottom: 4px;">📋 Send this Authorization header value to your customer (tenant is resolved automatically from the key):</div>
+      <div class="bearer-box">
+        <span id="bearerTokenDisplay"></span>
+        <button id="copyBearerBtn" type="button" class="btn-copy-small">Copy Bearer</button>
+      </div>
+    </div>
+
+    <!-- Navigation Tabs -->
+    <div class="tab-bar">
+      <button id="tabBtnAnalytics" class="tab-btn active">
+        📊 Usage Analytics
+      </button>
+      <button id="tabBtnTenants" class="tab-btn">
+        🏢 Tenants &amp; Subscriptions
+      </button>
+      <button id="tabBtnKeys" class="tab-btn">
+        🔑 API Keys
+      </button>
+      <button id="tabBtnCircuits" class="tab-btn">
+        ⚡ Circuit Breakers
+      </button>
+      <button id="tabBtnWebhooks" class="tab-btn">
+        🔔 Webhooks
+      </button>
+      <button id="tabBtnAudit" class="tab-btn">
+        🛡️ Audit Trail
+      </button>
+    </div>
+
+    <!-- Tab 1: Usage Analytics -->
+    <div id="tabAnalytics">
+      <div class="card">
+        <h3 style="font-size: 18px; font-weight: 700; margin-bottom: 16px;">Tool Invocation Frequency</h3>
+        <div id="toolBarsContainer" style="display: flex; flex-direction: column; gap: 16px;">
+          <div style="color: #64748b; font-family: monospace; text-align: center; padding: 24px;">Loading analytics...</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Tab 2: Tenants & Subscriptions -->
+    <div id="tabTenants" class="hidden">
+      <!-- Create Tenant Form -->
+      <div class="card" style="margin-bottom: 24px;">
+        <h3 style="font-size: 16px; font-weight: 700; margin-bottom: 16px;">Register New Tenant</h3>
+        <form id="createTenantForm">
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; align-items: end; margin-bottom: 16px;">
+            <div class="form-group" style="margin:0;">
+              <label class="form-label">Tenant ID (Slug)</label>
+              <input id="inputTenantId" type="text" required placeholder="e.g. acme-corp" class="form-input" />
+            </div>
+            <div class="form-group" style="margin:0;">
+              <label class="form-label">Company / Team Name</label>
+              <input id="inputTenantName" type="text" required placeholder="e.g. Acme Corporation" class="form-input" />
+            </div>
+            <div class="form-group" style="margin:0;">
+              <label class="form-label">Contact Email</label>
+              <input id="inputTenantEmail" type="email" placeholder="admin@acmecorp.com" class="form-input" />
+            </div>
+            <div class="form-group" style="margin:0;">
+              <label class="form-label">Subscription Plan</label>
+              <select id="inputTenantPlan" class="form-select">
+                <option value="free">Free (1,000 calls/mo)</option>
+                <option value="starter">Starter (50,000 calls/mo)</option>
+                <option value="pro" selected>Pro (500,000 calls/mo)</option>
+                <option value="team">Team (5,000,000 calls/mo)</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Internal Notes (payment ref, trial end date, etc.)</label>
+            <textarea id="inputTenantNotes" class="form-textarea" placeholder="e.g. Lemon Squeezy order #12345 · Paid 2026-09-27 · Trial ends 2026-10-27"></textarea>
+          </div>
+          <button type="submit" class="btn-submit" style="background: #06b6d4; color: #000; max-width: 220px;">
+            ➕ Create Tenant
+          </button>
+        </form>
+      </div>
+
+      <!-- Registered Tenants Table -->
+      <div class="card">
+        <div class="filter-bar">
+          <h3 style="font-size: 18px; font-weight: 700;">Registered Tenants &amp; Subscriptions</h3>
+          <input type="text" id="searchTenantsInput" placeholder="Filter tenants..." class="search-input" />
+        </div>
+        <div class="table-container">
+          <table>
+            <thead>
+              <tr>
+                <th>Tenant ID</th>
+                <th>Company / Name</th>
+                <th>Email</th>
+                <th>Plan</th>
+                <th>Quota Usage</th>
+                <th>Status</th>
+                <th>Notes</th>
+                <th style="text-align: right;">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="tenantsTableBody">
+              <tr><td colspan="8" style="text-align: center; color: #64748b; padding: 24px;">No tenants found.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- Tab 3: API Keys Management -->
+    <div id="tabKeys" class="hidden">
+      <!-- Generate API Key Form -->
+      <div class="card" style="margin-bottom: 24px;">
+        <h3 style="font-size: 16px; font-weight: 700; margin-bottom: 16px;">Generate Live API Key</h3>
+        <form id="createKeyForm" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; align-items: end;">
+          <div class="form-group" style="margin:0;">
+            <label class="form-label">Assign to Tenant</label>
+            <select id="selectKeyTenant" class="form-select">
+              <option value="default-tenant">Default Tenant</option>
+            </select>
+          </div>
+          <div class="form-group" style="margin:0;">
+            <label class="form-label">Key Description</label>
+            <input id="inputKeyName" type="text" placeholder="e.g. Production Agent Key" class="form-input" />
+          </div>
+          <div class="form-group" style="margin:0;">
+            <label class="form-label">Tool Scopes (Optional CSV)</label>
+            <input id="inputKeyScopes" type="text" placeholder="e.g. health_check,detect_anomaly" class="form-input" />
+          </div>
+          <div class="form-group" style="margin:0;">
+            <label class="form-label">Expires In Days (Optional)</label>
+            <input id="inputKeyExpiresDays" type="number" min="1" max="3650" placeholder="Never" class="form-input" />
+          </div>
+          <button type="submit" class="btn-submit" style="height: 42px;">
+            🔑 Generate Key
+          </button>
+        </form>
+      </div>
+
+      <!-- API Keys Table -->
+      <div class="card">
+        <div class="filter-bar">
+          <h3 style="font-size: 18px; font-weight: 700;">Active API Keys</h3>
+          <input type="text" id="searchKeysInput" placeholder="Filter keys..." class="search-input" />
+        </div>
+        <div class="table-container">
+          <table>
+            <thead>
+              <tr>
+                <th>Prefix</th>
+                <th>Name</th>
+                <th>Tenant ID</th>
+                <th>Scopes</th>
+                <th>Expires</th>
+                <th>Created</th>
+                <th>Last Used</th>
+                <th style="text-align: right;">Action</th>
+              </tr>
+            </thead>
+            <tbody id="apiKeysTableBody">
+              <tr><td colspan="8" style="text-align: center; color: #64748b; padding: 24px;">No API keys found.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- Tab 4: Circuit Breakers Grid -->
+    <div id="tabCircuits" class="hidden">
+      <div class="card">
+        <h3 style="font-size: 18px; font-weight: 700; margin-bottom: 24px;">Circuit Breakers Status Grid</h3>
+        <div id="circuitsGrid" class="circuit-grid">
+          <div style="color: #64748b; font-family: monospace; text-align: center; grid-column: span 3; padding: 24px;">Loading circuits...</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Tab 5: Webhooks -->
+    <div id="tabWebhooks" class="hidden">
+      <div class="card" style="margin-bottom: 24px;">
+        <h3 style="font-size: 16px; font-weight: 700; margin-bottom: 16px;">Subscribe New Webhook</h3>
+        <form id="createWebhookForm">
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; align-items: end; margin-bottom: 16px;">
+            <div class="form-group" style="margin: 0;">
+              <label class="form-label">Tenant</label>
+              <select id="selectWebhookTenant" class="form-select">
+                <option value="default-tenant">Default Tenant</option>
+              </select>
+            </div>
+            <div class="form-group" style="margin: 0;">
+              <label class="form-label">Webhook URL</label>
+              <input id="inputWebhookUrl" type="url" required placeholder="https://api.yourdomain.com/webhooks" class="form-input" />
+            </div>
+          </div>
+          <div class="form-group" style="margin-bottom: 16px;">
+            <label class="form-label">Events to Subscribe</label>
+            <div style="display: flex; gap: 20px; flex-wrap: wrap; margin-top: 8px;">
+              <label style="display: flex; align-items: center; gap: 8px; font-size: 13px; font-family: monospace; color: #cbd5e1; cursor: pointer;">
+                <input type="checkbox" id="evtCircuit" checked style="accent-color: #00ff87;"> circuit.tripped
+              </label>
+              <label style="display: flex; align-items: center; gap: 8px; font-size: 13px; font-family: monospace; color: #cbd5e1; cursor: pointer;">
+                <input type="checkbox" id="evtAnomaly" checked style="accent-color: #00ff87;"> anomaly.detected
+              </label>
+              <label style="display: flex; align-items: center; gap: 8px; font-size: 13px; font-family: monospace; color: #cbd5e1; cursor: pointer;">
+                <input type="checkbox" id="evtQuota" checked style="accent-color: #00ff87;"> quota.warning
+              </label>
+              <label style="display: flex; align-items: center; gap: 8px; font-size: 13px; font-family: monospace; color: #cbd5e1; cursor: pointer;">
+                <input type="checkbox" id="evtLoop" checked style="accent-color: #00ff87;"> loop.detected
+              </label>
+            </div>
+          </div>
+          <button type="submit" class="btn-submit" style="background: #a855f7; color: #fff; max-width: 200px;">
+            🔔 Add Webhook
+          </button>
+        </form>
+      </div>
+
+      <div class="card">
+        <h3 style="font-size: 18px; font-weight: 700; margin-bottom: 16px;">Active Webhooks</h3>
+        <div class="table-container">
+          <table>
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Tenant</th>
+                <th>URL</th>
+                <th>Events</th>
+                <th style="text-align: right;">Action</th>
+              </tr>
+            </thead>
+            <tbody id="webhooksTableBody">
+              <tr><td colspan="5" style="text-align: center; color: #64748b; padding: 24px;">No webhooks configured.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- Tab 6: Audit Trail -->
+    <div id="tabAudit" class="hidden">
+      <div class="card">
+        <div class="filter-bar">
+          <h3 style="font-size: 18px; font-weight: 700;">Security Audit Trail</h3>
+          <input type="text" id="searchAuditInput" placeholder="Filter audit logs..." class="search-input" />
+        </div>
+        <div class="table-container">
+          <table>
+            <thead>
+              <tr>
+                <th>Timestamp</th>
+                <th>Action</th>
+                <th>Tenant ID</th>
+                <th>Details</th>
+                <th>IP Address</th>
+              </tr>
+            </thead>
+            <tbody id="auditTableBody">
+              <tr><td colspan="5" style="text-align: center; color: #64748b; padding: 24px;">No audit events recorded yet.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- Admin Key Authentication Modal Overlay -->
+  <div id="authModal" class="modal-backdrop hidden">
+    <div class="modal-box">
+      <h3 style="font-size: 18px; font-weight: 800; color: #ffffff; margin-bottom: 8px;">🛡️ Admin Authentication Required</h3>
+      <p style="font-size: 13px; color: #94a3b8; margin-bottom: 20px;">
+        This AgentGuard deployment is protected. Enter your <code style="color: #00ff87;">AGENTGUARD_ADMIN_KEY</code> to access the console.
+      </p>
+      <form id="authForm">
+        <div class="form-group">
+          <label class="form-label">Master Admin Key</label>
+          <input id="modalAdminKey" type="password" required placeholder="Paste your AGENTGUARD_ADMIN_KEY here" class="form-input" autofocus />
+        </div>
+        <button type="submit" class="btn-submit">
+          Unlock Admin Console
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Notes Edit Modal -->
+  <div id="notesModal" class="modal-backdrop hidden">
+    <div class="modal-box">
+      <h3 style="font-size: 16px; font-weight: 800; color: #ffffff; margin-bottom: 8px;">📝 Edit Tenant Notes</h3>
+      <p id="notesTenantLabel" style="font-size: 12px; font-family: monospace; color: #94a3b8; margin-bottom: 16px;"></p>
+      <form id="notesForm">
+        <input type="hidden" id="notesTenantId" />
+        <div class="form-group">
+          <label class="form-label">Internal Notes</label>
+          <textarea id="notesTextarea" class="form-textarea" rows="5" placeholder="Payment ref, trial dates, contact info, etc."></textarea>
+        </div>
+        <div style="display: flex; gap: 12px;">
+          <button type="submit" class="btn-submit" style="max-width: 160px;">Save Notes</button>
+          <button id="cancelNotesBtn" type="button" style="flex: 1; padding: 12px; border-radius: 10px; background: #1e1e2e; border: 1px solid #334155; color: #94a3b8; cursor: pointer; font-size: 14px;">Cancel</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="/admin/app.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,88 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Smithery Configuration Schema",
+  "description": "Schema validating smithery.yaml container and CLI registry metadata against @smithery/cli v4 and Smithery container deployment specs.",
+  "type": "object",
+  "not": {
+    "required": ["mcpServer"]
+  },
+  "required": ["runtime", "startCommand"],
+  "properties": {
+    "name": {
+      "type": "string",
+      "pattern": "^[a-zA-Z][a-zA-Z0-9-_]{2,38}$"
+    },
+    "target": {
+      "type": "string",
+      "enum": ["local", "remote"]
+    },
+    "runtime": {
+      "type": "string",
+      "enum": ["container", "typescript", "python"]
+    },
+    "build": {
+      "type": "object",
+      "required": ["dockerfile"],
+      "properties": {
+        "dockerfile": {
+          "type": "string",
+          "minLength": 1
+        },
+        "dockerBuildPath": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "startCommand": {
+      "type": "object",
+      "required": ["type"],
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": ["http", "stdio"]
+        },
+        "configSchema": {
+          "type": "object",
+          "required": ["type"],
+          "properties": {
+            "type": {
+              "const": "object"
+            },
+            "properties": {
+              "type": "object"
+            },
+            "required": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": {
+              "type": "boolean"
+            }
+          }
+        },
+        "commandFunction": {
+          "type": "string",
+          "minLength": 1
+        },
+        "exampleConfig": {
+          "type": "object"
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "if": {
+    "properties": {
+      "runtime": {
+        "const": "container"
+      }
+    }
+  },
+  "then": {
+    "required": ["build"]
+  }
+}

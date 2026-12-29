@@ -1,0 +1,323 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-and-package:
+    name: Verify Release Tag, Main Branch, CI & Build Packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout tag commit with full history
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@60edb5dd545a775178f52524783378180af0d1f8 # v4.0.2
+        with:
+          node-version: "22"
+
+      - name: Verify workflow action pins
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node scripts/verify-action-pins.mjs
+
+      - name: Verify release commit is on main and passed CI (diagnostic in dry-run)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+            node scripts/verify-release-ci.mjs --dry-run
+          else
+            node scripts/verify-release-ci.mjs --tag "${{ github.ref_name }}"
+          fi
+
+      - name: Resolve release tag and verify manifest versions & schemas
+        run: |
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+            TAG_NAME="v$(node -p "JSON.parse(require('fs').readFileSync('package.json','utf8')).version")"
+          else
+            TAG_NAME="${GITHUB_REF_NAME}"
+          fi
+          echo "RELEASE_TAG=${TAG_NAME}" >> "${GITHUB_ENV}"
+          node scripts/check-versions.mjs --tag "${TAG_NAME}"
+          node scripts/validate-manifests.mjs
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint, build, and strict typecheck
+        run: |
+          npm run lint
+          npm run build
+          npx --no-install tsc --noEmit --noUnusedLocals --noUnusedParameters
+
+      - name: Run unit & integration test suite (quoted glob, >=180 tests required)
+        run: node scripts/run-tests-with-min.mjs --min 180 "tests/*.test.ts"
+
+      - name: Pack exact npm release tarball, verify checksum, real-client E2E & adversarial suite
+        env:
+          AGENTGUARD_ADVERSARIAL_STRICT_INSTALL: "true"
+        run: |
+          mkdir -p dist-npm
+          TARBALL="$(npm pack --pack-destination dist-npm | tail -n 1)"
+          sha256sum "dist-npm/${TARBALL}"
+          node scripts/real-client-e2e.mjs --strict-npm-install --tarball "dist-npm/${TARBALL}"
+          AGENTGUARD_ADVERSARIAL_TARBALL="dist-npm/${TARBALL}" node scripts/run-tests-with-min.mjs --min 140 "tests/adversarial/*.test.ts"
+
+      - name: Upload tested npm release tarball
+        uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08 # v4.6.0
+        with:
+          name: npm-dist
+          path: dist-npm/*.tgz
+
+      - uses: actions/setup-python@0b93645e9fea7318ecaed2b359559ac225c90a2b # v5.3.0
+        with:
+          python-version: "3.12"
+
+      - name: Verify Python SDK tests, build, and packaging allowlists
+        run: |
+          python -m pip install --upgrade pip setuptools build
+          python -m pip install -e sdk/python
+          PYTHONPATH=sdk/python python -m unittest discover -s sdk/python/tests -v
+          python -m build sdk/python
+          npm run check:packaging
+
+      - name: Upload Python distribution artifacts
+        uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08 # v4.6.0
+        with:
+          name: python-dist
+          path: sdk/python/dist/*
+
+      - name: Populate release date, generate CycloneDX SBOM, checksums, and CHANGELOG release notes
+        run: |
+          mkdir -p release-assets release-stage
+          node scripts/set-release-date.mjs --tag "${RELEASE_TAG}" --out release-assets/CHANGELOG.dated.md
+          npx --yes @cyclonedx/cyclonedx-npm@7.0.1 --omit dev --output-file release-assets/sbom.cdx.json
+          node scripts/extract-release-notes.mjs --tag "${RELEASE_TAG}" --changelog release-assets/CHANGELOG.dated.md --out release-assets/release-notes.md
+          cp dist-npm/*.tgz sdk/python/dist/* release-assets/sbom.cdx.json release-stage/
+          (cd release-stage && sha256sum * > ../release-assets/SHA256SUMS.txt)
+          cat release-assets/SHA256SUMS.txt
+
+      - name: Upload GitHub Release assets
+        uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08 # v4.6.0
+        with:
+          name: release-assets
+          path: release-assets/*
+
+  verify-container:
+    name: Build Container & Trivy Vulnerability Gate
+    needs: verify-and-package
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+
+      - name: Build local linux/amd64 container image for Trivy scan
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          push: false
+          tags: agentguard-mcp:release-check
+
+      - name: Run Trivy vulnerability scan (CRITICAL/HIGH gate)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: agentguard-mcp:release-check
+          format: table
+          exit-code: "1"
+          ignore-unfixed: true
+          severity: "CRITICAL,HIGH"
+
+  publish-container:
+    name: Publish Multi-Arch GHCR Image (Provenance + SBOM Attestations)
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [verify-and-package, verify-container]
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    environment:
+      name: release
+      url: https://github.com/${{ github.repository }}/pkgs/container/agentguard-mcp
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Download release SBOM artifact
+        uses: actions/download-artifact@65a9edc5881444af0b9093a5e628f2fe47ea3b2e # v4.1.7
+        with:
+          name: release-assets
+          path: release-assets/
+
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract container metadata tags & labels
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=latest,enable=${{ !contains(github.ref_name, '-') }}
+
+      - name: Build and push multi-arch GHCR image
+        id: push_image
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          provenance: mode=max
+          sbom: true
+
+      - name: Attest container build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ghcr.io/${{ github.repository }}
+          subject-digest: ${{ steps.push_image.outputs.digest }}
+          push-to-registry: true
+
+      - name: Attest container CycloneDX SBOM
+        uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+        with:
+          subject-name: ghcr.io/${{ github.repository }}
+          subject-digest: ${{ steps.push_image.outputs.digest }}
+          sbom-path: release-assets/sbom.cdx.json
+          push-to-registry: true
+
+  publish-npm:
+    name: Publish npm Package (Protected Environment + OIDC Trusted Publishing)
+    # Uses npm OIDC Trusted Publishing (requires npm >= 11.5.1 and Trusted Publisher configured for
+    # this repository, workflow .github/workflows/release.yml, and environment `release` on npmjs.com).
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: verify-and-package
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: release
+      url: https://www.npmjs.com/package/agentguard-mcp-server
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@60edb5dd545a775178f52524783378180af0d1f8 # v4.0.2
+        with:
+          node-version: "22"
+
+      - name: Upgrade npm CLI for native OIDC Trusted Publishing (>= 11.5.1)
+        run: npm install -g npm@latest
+
+      - name: Download exact tested npm release tarball
+        uses: actions/download-artifact@65a9edc5881444af0b9093a5e628f2fe47ea3b2e # v4.1.7
+        with:
+          name: npm-dist
+          path: dist-npm/
+
+      - name: Verify downloaded tarball and publish via OIDC with provenance
+        run: |
+          DIST_TAG_ARGS=""
+          if [[ "${GITHUB_REF_NAME}" == *-* ]]; then
+            DIST_TAG_ARGS="--tag next"
+          fi
+          sha256sum dist-npm/*.tgz
+          npm publish dist-npm/*.tgz ${DIST_TAG_ARGS} --provenance --access public
+
+  publish-pypi:
+    name: Publish Python SDK (Protected Environment + OIDC Trusted Publishing)
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: verify-and-package
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: release
+      url: https://pypi.org/project/agentguard-mcp-sdk/
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@65a9edc5881444af0b9093a5e628f2fe47ea3b2e # v4.1.7
+        with:
+          name: python-dist
+          path: dist/
+
+      - name: Publish Python SDK via PyPI Trusted Publishing
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: dist/
+
+  github-release:
+    name: Publish GitHub Release (SBOM, Checksums & Changelog Notes)
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [verify-and-package, verify-container, publish-npm, publish-pypi, publish-container]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: release
+    permissions:
+      contents: write
+    steps:
+      - name: Download tested npm release tarball
+        uses: actions/download-artifact@65a9edc5881444af0b9093a5e628f2fe47ea3b2e # v4.1.7
+        with:
+          name: npm-dist
+          path: release-files/
+
+      - name: Download Python distribution artifacts
+        uses: actions/download-artifact@65a9edc5881444af0b9093a5e628f2fe47ea3b2e # v4.1.7
+        with:
+          name: python-dist
+          path: release-files/
+
+      - name: Download SBOM, checksums, and release notes
+        uses: actions/download-artifact@65a9edc5881444af0b9093a5e628f2fe47ea3b2e # v4.1.7
+        with:
+          name: release-assets
+          path: release-assets/
+
+      - name: Verify release artifact checksums
+        run: |
+          cp release-assets/sbom.cdx.json release-files/
+          cp release-assets/SHA256SUMS.txt release-files/
+          (cd release-files && sha256sum -c SHA256SUMS.txt)
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          PRERELEASE_FLAG=""
+          if [[ "${GITHUB_REF_NAME}" == *-* ]]; then
+            PRERELEASE_FLAG="--prerelease"
+          fi
+          gh release create "${GITHUB_REF_NAME}" \
+            release-files/* \
+            ${PRERELEASE_FLAG} \
+            --title "AgentGuard ${GITHUB_REF_NAME}" \
+            --notes-file release-assets/release-notes.md \
+            --verify-tag

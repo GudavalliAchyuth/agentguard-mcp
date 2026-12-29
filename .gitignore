@@ -1,0 +1,39 @@
+node_modules/
+dist/
+dist-npm/
+coverage/
+data/
+data/*.jsonl
+backups/
+REVIEW_PACK_*
+sbom*.json
+.agent/
+.planning/
+.roo/
+.env
+*.env.local
+*.env.*.local
+.DS_Store
+
+# SQLite database and WAL sidecar files
+*.db
+*.db-wal
+*.db-shm
+agentguard.db
+agentguard.db-shm
+agentguard.db-wal
+
+# Legacy audit snapshot exports
+agentguard_audit_*.json
+agentguard_audit_*.txt
+
+# Scratch and demo scripts
+live_demo.js
+scratch/
+
+# Python build & cache artifacts
+__pycache__/
+*.py[cod]
+*.egg-info/
+sdk/python/dist/
+sdk/python/build/
