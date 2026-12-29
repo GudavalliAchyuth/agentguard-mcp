@@ -916,13 +916,17 @@ describe("Audit Supply Chain, Operations & Governance Hardening", () => {
         assert.match(changelog, /call_log_hourly_rollup/);
         assert.match(changelog, /3\.3\.0_per_tenant_caps_indexes/);
 
-        // Release version 4.0.0 + release workflow tag mismatch enforcement
-        const pkgVersion = JSON.parse(fs.readFileSync("package.json", "utf8")).version;
-        assert.equal(pkgVersion, "4.0.0");
-        const tagOkOut = execFileSync(process.execPath, ["scripts/check-versions.mjs", "--tag", "v4.0.0"], {
-            encoding: "utf8",
-        });
-        assert.match(tagOkOut, /4\.0\.0/);
+        // Release version 4.0.0 (or prerelease 4.0.0-rc.N) + release workflow tag mismatch enforcement
+        const pkgVersion = JSON.parse(fs.readFileSync("package.json", "utf8")).version as string;
+        assert.match(pkgVersion, /^4\.0\.0(?:-[A-Za-z0-9.-]+)?$/);
+        const tagOkOut = execFileSync(
+            process.execPath,
+            ["scripts/check-versions.mjs", "--tag", `v${pkgVersion}`],
+            {
+                encoding: "utf8",
+            }
+        );
+        assert.ok(tagOkOut.includes(pkgVersion));
 
         let tagMismatchFailed = false;
         try {
@@ -2186,8 +2190,9 @@ describe("Audit Supply Chain, Operations & Governance Hardening", () => {
         const { extractChangelogSection } = (await import(extractModPath.href)) as {
             extractChangelogSection: (changelog: string, versionOrTag: string) => string;
         };
+        const currentPkgVersion = JSON.parse(fs.readFileSync("package.json", "utf8")).version as string;
         const changelog = fs.readFileSync("CHANGELOG.md", "utf8");
-        const v4Notes = extractChangelogSection(changelog, "v4.0.0");
+        const v4Notes = extractChangelogSection(changelog, `v${currentPkgVersion}`);
         assert.match(v4Notes, /Atomic Monthly Quota Counter/);
         assert.doesNotMatch(v4Notes, /## \[3\.1\.2\]/);
         assert.doesNotMatch(v4Notes, /not yet verified by a pushed GitHub Actions CI run/i);
@@ -2200,17 +2205,27 @@ describe("Audit Supply Chain, Operations & Governance Hardening", () => {
                 opts: { versionOrTag: string; date?: string }
             ) => { content: string; version: string; date: string; updated: boolean };
         };
-        const dated = applyReleaseDate(changelog, { versionOrTag: "v4.0.0", date: "2026-12-25" });
+        const dated = applyReleaseDate(changelog, {
+            versionOrTag: `v${currentPkgVersion}`,
+            date: "2026-12-25",
+        });
         assert.equal(dated.updated, true);
-        assert.match(dated.content, /^## \[4\.0\.0\] - 2026-12-25$/m);
-        const secondPass = applyReleaseDate(dated.content, { versionOrTag: "v4.0.0", date: "2026-12-26" });
+        assert.ok(dated.content.includes(`## [${currentPkgVersion}] - 2026-12-25`));
+        const secondPass = applyReleaseDate(dated.content, {
+            versionOrTag: `v${currentPkgVersion}`,
+            date: "2026-12-26",
+        });
         assert.equal(secondPass.updated, false);
         assert.throws(
             () => applyReleaseDate(changelog, { versionOrTag: "v99.0.0", date: "2026-12-25" }),
             /not found/i
         );
         assert.throws(
-            () => applyReleaseDate(changelog, { versionOrTag: "v4.0.0", date: "invalid-date" }),
+            () =>
+                applyReleaseDate(changelog, {
+                    versionOrTag: `v${currentPkgVersion}`,
+                    date: "invalid-date",
+                }),
             /Invalid --date/i
         );
     });
