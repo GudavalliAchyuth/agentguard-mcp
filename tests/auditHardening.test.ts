@@ -2155,6 +2155,12 @@ describe("Audit Supply Chain, Operations & Governance Hardening", () => {
                 releaseYml.indexOf("actions/setup-python@") < releaseYml.indexOf("npm run build"),
             "release.yml must install Python build tooling before npm run build and npm test"
         );
+        assert.match(releaseYml, /TARBALL_ABS="\$\{PWD\}\/dist-npm\/\$\{TARBALL\}"/);
+        const harnessCode = fs.readFileSync("tests/adversarial/_harness.mjs", "utf8");
+        assert.match(
+            harnessCode,
+            /path\.resolve\(REPO_ROOT,\s*process\.env\.AGENTGUARD_ADVERSARIAL_TARBALL\)/
+        );
         assert.match(releaseYml, /set-release-date\.mjs/);
         assert.match(releaseYml, /@cyclonedx\/cyclonedx-npm@7\.0\.1/);
         assert.match(releaseYml, /SHA256SUMS\.txt/);

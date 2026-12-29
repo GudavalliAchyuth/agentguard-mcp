@@ -78,9 +78,14 @@ jobs:
         run: |
           mkdir -p dist-npm
           TARBALL="$(npm pack --pack-destination dist-npm | tail -n 1)"
-          sha256sum "dist-npm/${TARBALL}"
-          node scripts/real-client-e2e.mjs --strict-npm-install --tarball "dist-npm/${TARBALL}"
-          AGENTGUARD_ADVERSARIAL_TARBALL="dist-npm/${TARBALL}" node scripts/run-tests-with-min.mjs --min 140 "tests/adversarial/*.test.ts"
+          TARBALL_ABS="${PWD}/dist-npm/${TARBALL}"
+          sha256sum "${TARBALL_ABS}"
+          node scripts/real-client-e2e.mjs --strict-npm-install --tarball "${TARBALL_ABS}"
+          rm -rf /tmp/adv-shared-release
+          mkdir -p /tmp/adv-shared-release
+          npm --prefix /tmp/adv-shared-release install --no-save --no-audit --no-fund --no-update-notifier "${TARBALL_ABS}"
+          AGENTGUARD_ADVERSARIAL_TARBALL="${TARBALL_ABS}" AGENTGUARD_ADVERSARIAL_SHARED_INSTALL_DIR="/tmp/adv-shared-release" node scripts/run-tests-with-min.mjs --min 140 "tests/adversarial/*.test.ts"
+          rm -rf /tmp/adv-shared-release
 
       - name: Upload tested npm release tarball
         uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08 # v4.6.0
