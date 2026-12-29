@@ -16,7 +16,9 @@ import { fileURLToPath } from "node:url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const REPO_ROOT = path.resolve(__dirname, "..", "..");
 
-let cachedTarballPath = process.env.AGENTGUARD_ADVERSARIAL_TARBALL || "";
+let cachedTarballPath = process.env.AGENTGUARD_ADVERSARIAL_TARBALL
+    ? path.resolve(REPO_ROOT, process.env.AGENTGUARD_ADVERSARIAL_TARBALL)
+    : "";
 let ownedPackDir = "";
 
 export function getFreePort() {
