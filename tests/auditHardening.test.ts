@@ -2150,6 +2150,11 @@ describe("Audit Supply Chain, Operations & Governance Hardening", () => {
                 releaseYml.indexOf("validate-manifests.mjs") > releaseYml.indexOf("npm ci"),
             "release.yml must install dependencies (npm ci) before validate-manifests.mjs"
         );
+        assert.ok(
+            releaseYml.indexOf("actions/setup-python@") !== -1 &&
+                releaseYml.indexOf("actions/setup-python@") < releaseYml.indexOf("npm run build"),
+            "release.yml must install Python build tooling before npm run build and npm test"
+        );
         assert.match(releaseYml, /set-release-date\.mjs/);
         assert.match(releaseYml, /@cyclonedx\/cyclonedx-npm@7\.0\.1/);
         assert.match(releaseYml, /SHA256SUMS\.txt/);

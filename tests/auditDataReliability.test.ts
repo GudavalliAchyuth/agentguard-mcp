@@ -1079,13 +1079,36 @@ describe("Audit 06: PostgreSQL Pool, Transactions & Reliability", () => {
                     PORT: String(port),
                     AGENTGUARD_DB_PATH: sigDb,
                     AGENTGUARD_DEV_MODE: "true",
-                    SHUTDOWN_GRACE_MS: "350",
+                    SHUTDOWN_GRACE_MS: "600",
                 },
                 stdio: ["ignore", "pipe", "pipe"],
             });
-            await new Promise((r) => setTimeout(r, 600));
+            let srvLogs = "";
+            srv.stdout?.on("data", (d) => {
+                srvLogs += d.toString();
+            });
+            srv.stderr?.on("data", (d) => {
+                srvLogs += d.toString();
+            });
 
-            const liveRes = await fetch(`http://127.0.0.1:${port}/livez`);
+            let liveRes: Response | null = null;
+            const deadline = Date.now() + 10000;
+            while (Date.now() < deadline) {
+                if (srv.exitCode !== null) {
+                    throw new Error(`Server exited prematurely (${srv.exitCode}): ${srvLogs}`);
+                }
+                try {
+                    const probe = await fetch(`http://127.0.0.1:${port}/livez`);
+                    if (probe.status === 200) {
+                        liveRes = probe;
+                        break;
+                    }
+                } catch {
+                    // server still binding
+                }
+                await new Promise((r) => setTimeout(r, 50));
+            }
+            assert.ok(liveRes, `Timed out waiting for /livez on port ${port}: ${srvLogs}`);
             assert.equal(liveRes.status, 200);
             const readyRes = await fetch(`http://127.0.0.1:${port}/readyz`);
             assert.equal(readyRes.status, 200);
