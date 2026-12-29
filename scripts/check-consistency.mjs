@@ -104,46 +104,59 @@ function checkVersions(expectedVersion) {
         fail(`[version] check-versions.mjs failed: ${err?.stderr || err?.message}`);
     }
 
-    const assertMatches = (relPath, re, label) => {
+    const baseExpected = expectedVersion.replace(/-.+$/, "");
+    const assertMatches = (relPath, re, label, { allowBase = false } = {}) => {
         const txt = readRel(relPath);
         const m = txt.match(re);
         if (!m) {
             fail(`[version] ${relPath} (${label}) missing expected version pattern`);
             return;
         }
-        if (m[1] !== expectedVersion) {
+        const ok = m[1] === expectedVersion || (allowBase && m[1] === baseExpected);
+        if (!ok) {
             fail(`[version] ${relPath} (${label}): expected ${expectedVersion}, got ${m[1]}`);
         }
     };
 
-    assertMatches("deploy/k8s/agentguard.yaml", /agentguard-mcp:([0-9]+\.[0-9]+\.[0-9]+)\b/, "image tag");
-    assertMatches("README.md", /^#\s*AgentGuard MCP \(v([0-9]+\.[0-9]+\.[0-9]+)\)/m, "banner");
-    assertMatches("docs/admin_console_guide.md", /Admin Console \(`v([0-9]+\.[0-9]+\.[0-9]+)`\)/, "intro");
-    assertMatches("docs/ARCHITECTURE.md", /\(`v([0-9]+\.[0-9]+\.[0-9]+)`\)/, "header");
+    const verRx = "([0-9]+\\.[0-9]+\\.[0-9]+(?:-[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)*)?)";
+    assertMatches("deploy/k8s/agentguard.yaml", new RegExp(`agentguard-mcp:${verRx}`), "image tag");
+    assertMatches("README.md", new RegExp(`^#\\s*AgentGuard MCP \\(v${verRx}\\)`, "m"), "banner", { allowBase: true });
+    assertMatches(
+        "docs/admin_console_guide.md",
+        new RegExp(`Admin Console \\(\`v${verRx}\`\\)`),
+        "intro",
+        { allowBase: true }
+    );
+    assertMatches("docs/ARCHITECTURE.md", new RegExp(`\\(\`v${verRx}\`\\)`), "header", { allowBase: true });
     assertMatches(
         "docs/maintainers/ADVERSARIAL_RESULTS.md",
-        /agentguard-mcp-server@([0-9]+\.[0-9]+\.[0-9]+)/,
-        "title"
+        new RegExp(`agentguard-mcp-server@${verRx}`),
+        "title",
+        { allowBase: true }
     );
-    assertMatches("examples/README.md", /\(`v([0-9]+\.[0-9]+\.[0-9]+)`\)/, "intro");
-    assertMatches(".env.example", /^#\s*AgentGuard MCP v([0-9]+\.[0-9]+\.[0-9]+)\b/m, "header");
-    assertMatches("sdk/python/README.md", /\(`([0-9]+\.[0-9]+\.[0-9]+)`\)/, "tagline");
+    assertMatches("examples/README.md", new RegExp(`\\(\`v${verRx}\`\\)`), "intro", { allowBase: true });
+    assertMatches(".env.example", new RegExp(`^#\\s*AgentGuard MCP v${verRx}`, "m"), "header", {
+        allowBase: true,
+    });
+    assertMatches("sdk/python/README.md", new RegExp(`\\(\`${verRx}\`\\)`), "tagline", {
+        allowBase: true,
+    });
     assertMatches(
         "sdk/python/agentguard/client.py",
-        /AgentGuard MCP v([0-9]+\.[0-9]+\.[0-9]+)\./,
+        new RegExp(`AgentGuard MCP v${verRx}\\.`),
         "docstring"
     );
     assertMatches(
         "sdk/python/agentguard/async_client.py",
-        /AgentGuard MCP v([0-9]+\.[0-9]+\.[0-9]+)\./,
+        new RegExp(`AgentGuard MCP v${verRx}\\.`),
         "docstring"
     );
 
     // Src headers must not retain stale 3.1.x / 3.2.x doc labels; User-Agent headers must use PACKAGE_VERSION
     for (const f of getTrackedFiles().filter((p) => p.startsWith("src/") && p.endsWith(".ts"))) {
         const txt = readRel(f);
-        const hdr = txt.match(/AgentGuard MCP v([0-9]+\.[0-9]+\.[0-9]+)\b/);
-        if (hdr && hdr[1] !== expectedVersion) {
+        const hdr = txt.match(/AgentGuard MCP v([0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*)?)/);
+        if (hdr && hdr[1] !== expectedVersion && hdr[1] !== baseExpected) {
             fail(`[version] ${f} JSDoc header has stale version v${hdr[1]} (expected v${expectedVersion})`);
         }
         for (const ua of txt.matchAll(/"User-Agent":\s*([^,\n]+)/g)) {

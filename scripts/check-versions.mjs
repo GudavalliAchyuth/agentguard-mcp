@@ -96,7 +96,7 @@ function main() {
         "sdk/python/agentguard/client.py#docstring",
         extractMatch(
             path.join(rootDir, "sdk/python/agentguard/client.py"),
-            /AgentGuard MCP v([0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?)/,
+            /AgentGuard MCP v([0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?)\./,
             "python client docstring"
         )
     );
@@ -104,7 +104,7 @@ function main() {
         "sdk/python/agentguard/async_client.py#docstring",
         extractMatch(
             path.join(rootDir, "sdk/python/agentguard/async_client.py"),
-            /AgentGuard MCP v([0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?)/,
+            /AgentGuard MCP v([0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?)\./,
             "python async_client docstring"
         )
     );
