@@ -39,7 +39,7 @@ jobs:
             node scripts/verify-release-ci.mjs --tag "${{ github.ref_name }}"
           fi
 
-      - name: Resolve release tag and verify manifest versions & schemas
+      - name: Resolve release tag and verify manifest versions
         run: |
           if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
             TAG_NAME="v$(node -p "JSON.parse(require('fs').readFileSync('package.json','utf8')).version")"
@@ -48,13 +48,14 @@ jobs:
           fi
           echo "RELEASE_TAG=${TAG_NAME}" >> "${GITHUB_ENV}"
           node scripts/check-versions.mjs --tag "${TAG_NAME}"
-          node scripts/validate-manifests.mjs
 
       - name: Install dependencies
         run: npm ci
 
-      - name: Lint, build, and strict typecheck
+      - name: Validate manifest schemas, lint, build, and strict typecheck
         run: |
+          node scripts/validate-manifests.mjs
+          npm run check:consistency
           npm run lint
           npm run build
           npx --no-install tsc --noEmit --noUnusedLocals --noUnusedParameters
