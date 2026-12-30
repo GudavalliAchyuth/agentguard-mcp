@@ -254,8 +254,9 @@ jobs:
           if [[ "${GITHUB_REF_NAME}" == *-* ]]; then
             DIST_TAG_ARGS="--tag next"
           fi
-          sha256sum dist-npm/*.tgz
-          npm publish dist-npm/*.tgz ${DIST_TAG_ARGS} --provenance --access public
+          TGZ="$(realpath dist-npm/*.tgz)"
+          sha256sum "${TGZ}"
+          npm publish "${TGZ}" ${DIST_TAG_ARGS} --provenance --access public
 
   publish-pypi:
     name: Publish Python SDK (Protected Environment + OIDC Trusted Publishing)
