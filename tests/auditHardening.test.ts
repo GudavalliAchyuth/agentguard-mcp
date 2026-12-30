@@ -972,8 +972,13 @@ describe("Audit Supply Chain, Operations & Governance Hardening", () => {
         );
         assert.match(
             releaseYml,
-            /npm publish[^\n]*--provenance/,
-            "release.yml must publish with npm --provenance"
+            /npm publish[^\n]*"\$\{TGZ\}"[^\n]*--provenance/,
+            "release.yml must publish local resolved tarball path with npm --provenance"
+        );
+        assert.doesNotMatch(
+            releaseYml,
+            /npm publish\s+dist-npm\/\*/,
+            "npm publish must not pass bare dist-npm/* relative path (npm 11 interprets it as github: shorthand)"
         );
         assert.doesNotMatch(releaseYml, /\becho\b[^\n]*secrets\./i, "release.yml must never echo secrets");
         const versionCheckPos = releaseYml.indexOf("check-versions.mjs");
@@ -1166,7 +1171,8 @@ describe("Audit Supply Chain, Operations & Governance Hardening", () => {
         assert.match(releaseYml, /upload-artifact@/);
         assert.match(releaseYml, /name:\s*npm-dist/);
         assert.match(releaseYml, /download-artifact@/);
-        assert.match(releaseYml, /npm publish[^\n]*\.tgz[^\n]*--provenance/);
+        assert.match(releaseYml, /realpath dist-npm\/\*\.tgz/);
+        assert.match(releaseYml, /npm publish[^\n]*"\$\{TGZ\}"[^\n]*--provenance/);
         assert.doesNotMatch(
             releaseYml,
             /NODE_AUTH_TOKEN|NPM_TOKEN/,
