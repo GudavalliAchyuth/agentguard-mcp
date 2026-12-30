@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [4.0.0-rc.2] - YYYY-MM-DD
+## [4.0.0] - YYYY-MM-DD
 
 ### Added
 - **Atomic Monthly Quota Counter (`tenant_monthly_quotas`)**: Added dedicated `(tenant_id, month_key, count)` counter table with single-UPSERT atomic reservation at request ingress (`consumeMonthlyQuotaUnit`), removing per-request `COUNT(*) FROM call_logs` scans, plus migration `3.2.6_tenant_monthly_quotas` to backfill counts from historical `call_logs`.
