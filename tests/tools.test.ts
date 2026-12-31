@@ -14,6 +14,32 @@ import { upsertBaseline } from "../src/utils/metricStore.js";
 import { canonicalJson, detectExecutionLoop } from "../src/utils/loopDetector.js";
 import db from "../src/db/schema.js";
 
+it("keeps loop fingerprints stable across nested key permutations and transient fields", () => {
+    const first = { a: 1, b: 2 };
+    const reordered = { b: 2, a: 1 };
+    assert.equal(canonicalJson(first), canonicalJson(reordered));
+
+    const fingerprint = (metadata: Record<string, unknown>) =>
+        detectExecutionLoop([], { checkpoint_type: "reasoning", content: "Read totals", metadata })
+            .fingerprint;
+
+    const expected = fingerprint({ tool_name: "totals", tool_input: { filters: [first], page: 1 } });
+    assert.ok(expected);
+    assert.equal(
+        fingerprint({
+            step_index: 3,
+            timestamp: "2026-01-01T00:00:00Z",
+            tool_input: { page: 1, filters: [{ request_id: "request-2", ...reordered }] },
+            tool_name: "totals",
+        }),
+        expected
+    );
+    assert.notEqual(
+        fingerprint({ tool_name: "totals", tool_input: { filters: [reordered], page: 2 } }),
+        expected
+    );
+});
+
 describe("MCP Server End-to-End Integration", () => {
     let server: http.Server;
     let baseUrl: string;
